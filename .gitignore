@@ -17,6 +17,7 @@ venv/
 ENV/
 env/
 .env/
+.env.example/
 
 # Testing and coverage
 .pytest_cache/
