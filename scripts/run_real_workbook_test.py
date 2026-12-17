@@ -37,6 +37,7 @@ from rca_consolidator.validation.project_validator import (
     ProjectIdentityStatus,
     apply_circle_project_assignment,
     apply_project_assignment,
+    normalize_project_values,
     validate_project_identity,
 )
 
@@ -188,7 +189,7 @@ def _prompt_for_project_assignment(
         if answer in APPROVED_PROJECT_VALUES:
             return answer
         print(
-            "Enter exactly 'LWE', '4G Saturation', or 'r'.",
+            "Enter exactly 'LWE', '4G Satu', or 'r'.",
             file=output,
         )
 
@@ -218,6 +219,8 @@ def _resolve_project_identity(
             mapping_result=mapping_result,
         )
         apply_approved_mappings(dataframe, mapping_result)
+        normalization = normalize_project_values(dataframe, mapping_result)
+        dataframe = normalization.dataframe
     except ValueError:
         return prepared_file, _ProjectIdentity(
             "PROJECT_MAPPING_UNRESOLVED",
@@ -226,8 +229,13 @@ def _resolve_project_identity(
         )
     prepared_file = replace(
         prepared_file,
+        source_dataframe=dataframe,
         schema_validation=resolved_schema,
         status=_status_for_schema(resolved_schema.status),
+        automatic_project_normalizations=(
+            prepared_file.automatic_project_normalizations
+            + normalization.normalizations
+        ),
     )
 
     automatic_assignment = apply_circle_project_assignment(
@@ -260,7 +268,7 @@ def _resolve_project_identity(
             automatic_project_rows=automatic_assignment.assigned_row_positions,
         )
         automatic_assignment_note = (
-            "Project automatically assigned as '4G Saturation' from Circle "
+            "Project automatically assigned as '4G Satu' from Circle "
             f"at data rows {list(automatic_assignment.assigned_row_positions)}."
         )
         apply_approved_mappings(dataframe, mapping_result)
@@ -924,7 +932,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PATH=PROJECT",
         help=(
             "Assign missing Project values for one path to LWE or "
-            "4G Saturation; repeat as needed."
+            "4G Satu; repeat as needed."
         ),
     )
     parser.add_argument(

@@ -1,6 +1,6 @@
 """Combine cleaned RCA DataFrames and remove batch-wide exact duplicates."""
 
-from typing import Sequence
+from typing import Mapping, Sequence
 
 import pandas as pd
 
@@ -13,6 +13,7 @@ from rca_consolidator.processing.duplicate_handler import (
 
 def consolidate_dataframes(
     dataframes: Sequence[pd.DataFrame],
+    duplicate_decisions: Mapping[str, str] | None = None,
 ) -> DuplicateRemovalResult:
     """Concatenate schema-standardized frames and deduplicate them once.
 
@@ -32,4 +33,6 @@ def consolidate_dataframes(
         if frames
         else pd.DataFrame(columns=MANDATORY_COLUMNS)
     )
-    return remove_exact_duplicates(combined)
+    if duplicate_decisions is None:
+        return remove_exact_duplicates(combined)
+    return remove_exact_duplicates(combined, duplicate_decisions)

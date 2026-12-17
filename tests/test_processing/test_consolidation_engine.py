@@ -41,6 +41,20 @@ def test_consolidates_multiple_frames_in_order_and_deduplicates_across_them() ->
     )
 
 
+def test_duplicate_decisions_keep_matching_rows_across_the_batch() -> None:
+    first = pd.DataFrame([_row(Project="shared")])
+    second = pd.DataFrame([_row(Project="shared")])
+
+    result = consolidate_dataframes(
+        [first, second],
+        duplicate_decisions={"DUP-001": "keep"},
+    )
+
+    assert len(result.deduplicated_dataframe) == 2
+    assert result.duplicates_detected == result.duplicates_kept == 1
+    assert result.duplicates_removed == 0
+
+
 def test_empty_input_returns_canonical_empty_dataframe_and_calls_deduplicator_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -68,6 +68,33 @@ def test_flags_invalid_bucket_combinations_and_missing_values_separately() -> No
     assert all(issue.source_filename == "invalid.xlsx" for issue in result.issues)
 
 
+def test_multiple_bucket_findings_share_one_source_row_identity() -> None:
+    dataframe = pd.DataFrame(
+        {
+            "Final Bucket": ["Unknown"],
+            "Bucket - 2": ["Nokia mini link"],
+        }
+    )
+    original = dataframe.copy(deep=True)
+
+    result = validate_bucket_combinations(
+        dataframe,
+        source_filename="invalid-pair.xlsx",
+    )
+
+    assert result.invalid_records == 1
+    assert [issue.excel_row_number for issue in result.issues] == [2, 2]
+    assert [issue.source_filename for issue in result.issues] == [
+        "invalid-pair.xlsx",
+        "invalid-pair.xlsx",
+    ]
+    assert [issue.reason for issue in result.issues] == [
+        "Invalid Final Bucket value: 'Unknown'.",
+        "Bucket - 2 cannot be validated because Final Bucket is invalid.",
+    ]
+    pd.testing.assert_frame_equal(dataframe, original)
+
+
 def test_fluctuation_is_valid_only_for_its_four_final_buckets() -> None:
     dataframe = pd.DataFrame(
         {
@@ -108,3 +135,57 @@ def test_missing_bucket_column_is_reported_for_each_record() -> None:
         "Missing Bucket - 2.",
         "Missing Bucket - 2.",
     ]
+
+
+def test_apply_bucket_overrides_updates_copy_and_resolves_validation() -> None:
+    from rca_consolidator.validation.bucket_validator import (
+        apply_bucket_overrides,
+        get_allowed_bucket_options,
+    )
+
+    options = get_allowed_bucket_options()
+    assert "TCS" in options
+    assert "Fluctuation" in options["TCS"]
+
+    original = pd.DataFrame(
+        [
+            {"Final Bucket": "Unknown", "Bucket - 2": "Bad", "RCA": "old-1"},
+            {"Final Bucket": "Unknown", "Bucket - 2": "Bad", "RCA": "old-2"},
+        ]
+    )
+    updated = apply_bucket_overrides(
+        original,
+        {
+            3: {"Final Bucket": "TCS", "Bucket - 2": "Fluctuation", "RCA": "fixed-1"},
+            4: {"Final Bucket": "TCS", "Bucket - 2": "Fluctuation"},
+        },
+        header_row=2,
+    )
+
+    assert original["Final Bucket"].tolist() == ["Unknown", "Unknown"]
+    assert updated["Final Bucket"].tolist() == ["TCS", "TCS"]
+    assert updated["Bucket - 2"].tolist() == ["Fluctuation", "Fluctuation"]
+    assert updated["RCA"].tolist() == ["fixed-1", "old-2"]
+
+    result = validate_bucket_combinations(
+        updated,
+        source_filename="overrides.xlsx",
+        header_row=2,
+    )
+    assert result.valid_records == 2
+    assert result.invalid_records == 0
+
+
+def test_evaluate_bucket_pair_and_all_sub_bucket_options() -> None:
+    from rca_consolidator.validation.bucket_validator import (
+        evaluate_bucket_pair,
+        get_all_sub_bucket_options,
+    )
+
+    all_subs = get_all_sub_bucket_options()
+    assert "Fluctuation" in all_subs
+    assert "Nokia mini link" in all_subs
+    assert evaluate_bucket_pair("TCS", "Fluctuation") == ()
+    assert evaluate_bucket_pair("TCS", "Nokia mini link") == (
+        "Bucket - 2 value 'Nokia mini link' is not allowed for Final Bucket 'TCS'.",
+    )

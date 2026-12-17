@@ -22,6 +22,9 @@ if exist ".venv\Scripts\python.exe" (
     set "PYTHON_COMMAND=python"
 )
 
+echo Checking for any existing process on port 8501...
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8501 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }" >nul 2>nul
+
 echo Starting RCA Data Consolidation...
 echo Local application URL: http://localhost:8501
 echo Press Ctrl+C to stop the application.

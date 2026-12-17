@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 import re
 import unicodedata
 from typing import Mapping
@@ -16,8 +17,9 @@ from rca_consolidator.processing.column_mapper import (
 from rca_consolidator.processing.data_cleaner import is_blank_value
 
 
-APPROVED_PROJECT_VALUES = ("LWE", "4G Saturation")
-PROJECT_VALUE_SUGGESTIONS = {"4G-Saturation": "4G Saturation"}
+APPROVED_PROJECT_VALUES = ("LWE", "4G Satu")
+PROJECT_VALUE_SUGGESTIONS: dict[str, str] = {}
+MIXED_PROJECT_FILENAME_PREFIX = "rca_consolidation_"
 
 
 class ProjectIdentityStatus(str, Enum):
@@ -40,6 +42,7 @@ class ProjectIdentityResult:
     status: ProjectIdentityStatus
     project: str | None = None
     findings: tuple[str, ...] = ()
+    mixed_projects_allowed: bool = False
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,23 @@ class ProjectValueCorrection:
     original_value: str
     suggested_value: str
     row_positions: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class ProjectValueNormalization:
+    """A recognized Project value normalized in a copied source frame."""
+
+    original_value: str
+    normalized_value: str
+    row_positions: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class ProjectValueNormalizationResult:
+    """Normalized Project data and row-level normalization audit."""
+
+    dataframe: pd.DataFrame
+    normalizations: tuple[ProjectValueNormalization, ...]
 
 
 @dataclass(frozen=True)
@@ -62,6 +82,53 @@ class CircleProjectAssignmentResult:
 _FOUR_G_SATURATION_PATTERN = re.compile(
     r"(?<!\w)4\s*g\s*satu(?:ration)?(?!\w)"
 )
+_FOUR_G_SATU_PROJECT_PATTERN = re.compile(r"4\s*g\s+satu(?:ration)?")
+
+
+def _is_4g_satu_project(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    normalized = unicodedata.normalize("NFKC", value).casefold().strip()
+    normalized = re.sub(r"[-\s]+", " ", normalized)
+    return _FOUR_G_SATU_PROJECT_PATTERN.fullmatch(normalized) is not None
+
+
+def normalize_project_values(
+    dataframe: pd.DataFrame,
+    mapping_result: ColumnMappingResult,
+) -> ProjectValueNormalizationResult:
+    """Normalize recognized 4G Project variants in a copy, without approval."""
+    corrected = dataframe.copy(deep=True)
+    corrected.attrs = dataframe.attrs.copy()
+    source_index = _project_source_index(mapping_result)
+    if source_index is None:
+        return ProjectValueNormalizationResult(corrected, ())
+
+    values = corrected.iloc[:, source_index].tolist()
+    positions_by_original: dict[str, list[int]] = {}
+    for row_position, value in enumerate(values, start=1):
+        if (
+            isinstance(value, str)
+            and value != "4G Satu"
+            and _is_4g_satu_project(value)
+        ):
+            positions_by_original.setdefault(value, []).append(row_position)
+            values[row_position - 1] = "4G Satu"
+
+    if positions_by_original:
+        corrected.iloc[:, source_index] = values
+
+    return ProjectValueNormalizationResult(
+        corrected,
+        tuple(
+            ProjectValueNormalization(
+                original_value=original_value,
+                normalized_value="4G Satu",
+                row_positions=tuple(row_positions),
+            )
+            for original_value, row_positions in positions_by_original.items()
+        ),
+    )
 
 
 def _circle_source_index(mapping_result: ColumnMappingResult) -> int | None:
@@ -119,14 +186,6 @@ def apply_circle_project_assignment(
             or project_suggestions
         ):
             return CircleProjectAssignmentResult(corrected, ())
-    else:
-        existing_values = corrected.iloc[:, project_source_index].tolist()
-        if any(
-            not is_blank_value(value) and value != "4G Saturation"
-            for value in existing_values
-        ):
-            return CircleProjectAssignmentResult(corrected, ())
-
     circle_values = corrected.iloc[:, circle_source_index].tolist()
     matching_positions = tuple(
         row_position
@@ -149,7 +208,7 @@ def apply_circle_project_assignment(
     if assigned_positions:
         project_values = corrected.iloc[:, project_source_index].tolist()
         for row_position in assigned_positions:
-            project_values[row_position - 1] = "4G Saturation"
+            project_values[row_position - 1] = "4G Satu"
         corrected.iloc[:, project_source_index] = project_values
     return CircleProjectAssignmentResult(corrected, assigned_positions)
 
@@ -180,9 +239,17 @@ def _project_source_index(mapping_result: ColumnMappingResult) -> int | None:
     return project_mappings[0].source_index
 
 
+def _allows_mixed_canonical_projects(workbook_name: str | None) -> bool:
+    if not isinstance(workbook_name, str):
+        return False
+    basename = Path(workbook_name.strip()).name.strip().casefold()
+    return basename.startswith(MIXED_PROJECT_FILENAME_PREFIX)
+
+
 def validate_project_identity(
     dataframe: pd.DataFrame,
     mapping_result: ColumnMappingResult,
+    workbook_name: str | None = None,
 ) -> ProjectIdentityResult:
     """Validate the mapped Project source column without modifying the frame."""
     if "Project" in mapping_result.conflicting_targets:
@@ -246,6 +313,10 @@ def validate_project_identity(
         for value in project_values
         if isinstance(value, str) and value in APPROVED_PROJECT_VALUES
     }
+    mixed_projects = len(distinct_projects) > 1
+    allow_mixed_projects = (
+        mixed_projects and _allows_mixed_canonical_projects(workbook_name)
+    )
 
     findings: list[str] = []
     if blank_rows:
@@ -256,16 +327,16 @@ def validate_project_identity(
             + ", ".join(f"row {row}: {value!r}" for row, value in invalid_values)
             + f"; approved values are {APPROVED_PROJECT_VALUES}."
         )
-    if len(distinct_projects) > 1:
+    if mixed_projects and not allow_mixed_projects:
         findings.append(
             "Inconsistent Project values in one workbook: "
             + ", ".join(sorted(distinct_projects))
             + "."
         )
 
-    if invalid_values or len(distinct_projects) > 1:
+    if invalid_values or (mixed_projects and not allow_mixed_projects):
         status = ProjectIdentityStatus.INCONSISTENT_VALUES if (
-            len(distinct_projects) > 1 and not invalid_values
+            mixed_projects and not invalid_values
         ) else ProjectIdentityStatus.INVALID_VALUES
         return ProjectIdentityResult(
             status=status,
@@ -275,6 +346,12 @@ def validate_project_identity(
         return ProjectIdentityResult(
             status=ProjectIdentityStatus.MISSING_VALUES,
             findings=tuple(findings),
+        )
+
+    if allow_mixed_projects:
+        return ProjectIdentityResult(
+            status=ProjectIdentityStatus.VALID,
+            mixed_projects_allowed=True,
         )
 
     return ProjectIdentityResult(
@@ -315,13 +392,19 @@ def apply_project_assignment(
     dataframe: pd.DataFrame,
     mapping_result: ColumnMappingResult,
     project_value: str,
+    *,
+    workbook_name: str | None = None,
 ) -> pd.DataFrame:
     """Return a copy with an explicitly approved value for missing Project data."""
     if project_value not in APPROVED_PROJECT_VALUES:
         raise ValueError(
             f"Project assignment must be one of {APPROVED_PROJECT_VALUES}."
         )
-    identity_result = validate_project_identity(dataframe, mapping_result)
+    identity_result = validate_project_identity(
+        dataframe,
+        mapping_result,
+        workbook_name=workbook_name,
+    )
     corrected = dataframe.copy(deep=True)
     corrected.attrs = dataframe.attrs.copy()
     if identity_result.status is ProjectIdentityStatus.MISSING_COLUMN:

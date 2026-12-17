@@ -39,6 +39,56 @@ def test_exact_duplicates_within_one_file_keep_first_occurrence() -> None:
     assert result.duplicates_removed == 1
 
 
+def test_duplicate_groups_include_first_and_all_later_positions() -> None:
+    source = pd.DataFrame(
+        [
+            _row(Project="A"),
+            _row(Project="B"),
+            _row(Project="A"),
+            _row(Project="A"),
+            _row(Project="B"),
+        ]
+    )
+
+    result = remove_exact_duplicates(source)
+
+    assert [
+        (
+            group.group_id,
+            group.first_position,
+            group.duplicate_positions,
+        )
+        for group in result.duplicate_groups
+    ] == [
+        ("DUP-001", 0, (2, 3)),
+        ("DUP-002", 1, (4,)),
+    ]
+    assert result.candidate_dataframe.equals(source)
+    assert result.duplicates_detected == 3
+
+
+def test_keep_decision_retains_all_group_rows_and_reports_kept_duplicates() -> None:
+    source = pd.DataFrame(
+        [_row(Project="A"), _row(Project="A"), _row(Project="B")]
+    )
+
+    result = remove_exact_duplicates(source, {"DUP-001": "keep"})
+
+    pd.testing.assert_frame_equal(result.deduplicated_dataframe, source)
+    assert result.duplicates_detected == 1
+    assert result.duplicates_removed == 0
+    assert result.duplicates_kept == 1
+
+
+def test_decision_validation_rejects_unknown_groups_and_actions() -> None:
+    source = pd.DataFrame([_row(Project="A"), _row(Project="A")])
+
+    with pytest.raises(ValueError, match="unknown groups"):
+        remove_exact_duplicates(source, {"DUP-002": "remove"})
+    with pytest.raises(ValueError, match="'remove' or 'keep'"):
+        remove_exact_duplicates(source, {"DUP-001": "ignore"})
+
+
 def test_duplicates_across_concatenated_files_are_removed_together() -> None:
     first_file = pd.DataFrame([_row(Project="A"), _row(Project="B")])
     second_file = pd.DataFrame([_row(Project="B"), _row(Project="C")])
@@ -79,6 +129,21 @@ def test_same_site_id_with_different_rca_values_are_retained() -> None:
     result = remove_exact_duplicates(source)
 
     assert len(result.deduplicated_dataframe) == 2
+    assert result.duplicates_removed == 0
+
+
+def test_same_record_on_different_dates_is_not_an_exact_duplicate() -> None:
+    source = pd.DataFrame(
+        [
+            _row(Date="2025-11-01", RCA="same-record"),
+            _row(Date="2025-11-02", RCA="same-record"),
+        ]
+    )
+
+    result = remove_exact_duplicates(source)
+
+    assert len(result.deduplicated_dataframe) == 2
+    assert result.duplicates_detected == 0
     assert result.duplicates_removed == 0
 
 

@@ -33,6 +33,8 @@ class RecordFilterAudit:
     invalid_outage_values: int
     records_after_duplicate_removal: int
     duplicates_removed: int
+    duplicates_detected: int = 0
+    duplicates_kept: int = 0
 
 
 @dataclass(frozen=True)
@@ -75,17 +77,7 @@ def _positive_number(value: object) -> float | None:
     return numeric_value
 
 
-def filter_rca_records(
-    dataframe: pd.DataFrame,
-    reporting_date: date,
-) -> RecordFilterResult:
-    """Apply date, O&M-start, and positive-outage filters in that order.
-
-    Each filter operates on the output of the prior filter. The input DataFrame
-    is never modified, and invalid or blank values are retained in the audit.
-    """
-    if isinstance(reporting_date, datetime) or not isinstance(reporting_date, date):
-        raise ValueError("A reporting date must be selected before consolidation.")
+def _validate_filter_columns(dataframe: pd.DataFrame) -> None:
     missing_columns = tuple(
         column for column in MANDATORY_COLUMNS if column not in dataframe.columns
     )
@@ -99,16 +91,22 @@ def filter_rca_records(
             "Record filtering requires each mandatory RCA column exactly once."
         )
 
-    dates = [_calendar_date(value) for value in dataframe["Date"].tolist()]
-    date_matches = [value == reporting_date for value in dates]
-    date_filtered = dataframe.loc[date_matches].copy(deep=True)
 
-    om_values = date_filtered["O&M Start (Yes/No)"].tolist()
+def _filter_om_and_outage(
+    dataframe: pd.DataFrame,
+) -> tuple[
+    list[object],
+    pd.DataFrame,
+    list[object],
+    list[float | None],
+    pd.DataFrame,
+]:
+    om_values = dataframe["O&M Start (Yes/No)"].tolist()
     om_matches = [
         isinstance(value, str) and value.strip().casefold() == "yes"
         for value in om_values
     ]
-    om_filtered = date_filtered.loc[om_matches].copy(deep=True)
+    om_filtered = dataframe.loc[om_matches].copy(deep=True)
 
     outage_values = om_filtered["Outage Min."].tolist()
     numeric_outages = [_positive_number(value) for value in outage_values]
@@ -116,6 +114,42 @@ def filter_rca_records(
         value is not None and value > 0 for value in numeric_outages
     ]
     filtered = om_filtered.loc[outage_matches].copy(deep=True)
+    return om_values, om_filtered, outage_values, numeric_outages, filtered
+
+
+def filter_rca_records_for_duplicate_review(
+    dataframe: pd.DataFrame,
+) -> pd.DataFrame:
+    """Keep all-date records eligible by O&M and positive outage filters."""
+    _validate_filter_columns(dataframe)
+    _, _, _, _, filtered = _filter_om_and_outage(dataframe)
+    return filtered
+
+
+def filter_rca_records(
+    dataframe: pd.DataFrame,
+    reporting_date: date,
+) -> RecordFilterResult:
+    """Apply date, O&M-start, and positive-outage filters in that order.
+
+    Each filter operates on the output of the prior filter. The input DataFrame
+    is never modified, and invalid or blank values are retained in the audit.
+    """
+    if isinstance(reporting_date, datetime) or not isinstance(reporting_date, date):
+        raise ValueError("A reporting date must be selected before consolidation.")
+    _validate_filter_columns(dataframe)
+
+    dates = [_calendar_date(value) for value in dataframe["Date"].tolist()]
+    date_matches = [value == reporting_date for value in dates]
+    date_filtered = dataframe.loc[date_matches].copy(deep=True)
+
+    (
+        om_values,
+        om_filtered,
+        outage_values,
+        numeric_outages,
+        filtered,
+    ) = _filter_om_and_outage(date_filtered)
 
     original_records = len(dataframe)
     records_matching_reporting_date = len(date_filtered)
@@ -185,7 +219,9 @@ def aggregate_filter_audits(
         "blank_outage_values",
         "invalid_outage_values",
         "records_after_duplicate_removal",
+        "duplicates_detected",
         "duplicates_removed",
+        "duplicates_kept",
     )
     if any(audit.reporting_date != reporting_date for audit in audits):
         raise ValueError("All filter audits must use the selected reporting date.")

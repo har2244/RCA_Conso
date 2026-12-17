@@ -7,7 +7,11 @@ import math
 import pandas as pd
 
 from config.column_schema import MANDATORY_COLUMNS
-from rca_consolidator.export.excel_formatter import format_rca_worksheet
+from rca_consolidator.export.excel_formatter import (
+    format_coverage_summary_worksheet,
+    format_rca_worksheet,
+)
+from rca_consolidator.reporting.coverage_summary import CoverageSummaryResult
 
 
 def _is_missing(value: object) -> bool:
@@ -47,8 +51,65 @@ def _excel_number_value(value: object) -> object:
     return numeric_value
 
 
-def write_rca_workbook(dataframe: pd.DataFrame) -> bytes:
-    """Return formatted RCA_Data workbook bytes without changing the input."""
+def _write_coverage_summary_sheet(
+    worksheet: object,
+    coverage_summary: CoverageSummaryResult,
+) -> None:
+    date_headers = [
+        "Date",
+        "Status",
+        "Missing 4G Satu Circles",
+        "Missing LWE Circles",
+        "Submitted Records",
+    ]
+    worksheet.append(date_headers)
+    date_header_row = 1
+    for row in coverage_summary.date_rows:
+        worksheet.append(
+            [
+                row.date.isoformat(),
+                row.status,
+                ", ".join(row.missing_4g_satu_circles) or "None",
+                ", ".join(row.missing_lwe_circles) or "None",
+                row.submitted_records,
+            ]
+        )
+
+    worksheet.append([None])
+    circle_header_row = worksheet.max_row + 1
+    circle_headers = [
+        "Project",
+        "Circle",
+        "O&M Start = Yes Sites",
+        "Present Days",
+        "Missing Days",
+        "Missing Dates",
+    ]
+    worksheet.append(circle_headers)
+    for row in coverage_summary.circle_rows:
+        worksheet.append(
+            [
+                row.project,
+                row.circle,
+                row.om_start_yes_sites,
+                row.present_days,
+                row.missing_days,
+                ", ".join(d.isoformat() for d in row.missing_dates) or "None",
+            ]
+        )
+
+    format_coverage_summary_worksheet(
+        worksheet,
+        header_rows=(date_header_row, circle_header_row),
+    )
+
+
+def write_rca_workbook(
+    dataframe: pd.DataFrame,
+    *,
+    coverage_summary: CoverageSummaryResult | None = None,
+) -> bytes:
+    """Return formatted RCA_Data (and optional Coverage_Summary) workbook bytes."""
     if tuple(dataframe.columns) != MANDATORY_COLUMNS:
         raise ValueError(
             "Excel export requires exactly the mandatory columns in schema order."
@@ -75,4 +136,7 @@ def write_rca_workbook(dataframe: pd.DataFrame) -> bytes:
             index=False,
         )
         format_rca_worksheet(writer.sheets["RCA_Data"])
+        if coverage_summary is not None:
+            coverage_ws = writer.book.create_sheet(title="Coverage_Summary")
+            _write_coverage_summary_sheet(coverage_ws, coverage_summary)
     return output.getvalue()

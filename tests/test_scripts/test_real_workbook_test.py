@@ -253,7 +253,7 @@ def test_per_file_header_rows_and_project_override_use_cli_configuration(
             "--header-row",
             f"{dta2}=1",
             "--project-assignment",
-            f"{dta1}=4G Saturation",
+            f"{dta1}=4G Satu",
             str(dta1),
             str(dta2),
         ]
@@ -261,7 +261,7 @@ def test_per_file_header_rows_and_project_override_use_cli_configuration(
 
     report = capsys.readouterr().out
     assert exit_code == 0
-    assert "MISSING_PROJECT resolved by explicit assignment '4G Saturation'." in report
+    assert "MISSING_PROJECT resolved by explicit assignment '4G Satu'." in report
     assert "Successfully processed files: 2" in report
     assert "Total input records: 2" in report
     assert "Duplicate records removed: 1" in report
@@ -288,7 +288,7 @@ def test_project_assignment_does_not_fill_other_missing_mandatory_columns(
 
     exit_code = _run(
         [path],
-        project_assignments_by_path={str(path): "4G Saturation"},
+        project_assignments_by_path={str(path): "4G Satu"},
         input_fn=lambda _: "",
         output=output,
     )
@@ -308,7 +308,7 @@ def test_project_assignment_does_not_overwrite_existing_project_values(
 
     exit_code = _run(
         [path],
-        project_assignments_by_path={str(path): "4G Saturation"},
+        project_assignments_by_path={str(path): "4G Satu"},
         input_fn=lambda _: "",
         output=output,
     )
@@ -329,7 +329,7 @@ def test_missing_project_prompts_for_an_explicit_allowed_assignment(
     )
     _write_workbook(path, [_row()], headers=headers)
     output = StringIO()
-    answers = iter(["4G Saturation"])
+    answers = iter(["4G Satu"])
 
     exit_code = _run(
         [path],
@@ -340,7 +340,7 @@ def test_missing_project_prompts_for_an_explicit_allowed_assignment(
     report = output.getvalue()
     assert exit_code == 0
     assert "Project column is missing" in report
-    assert "Project identity: ASSIGNED (4G Saturation)" in report
+    assert "Project identity: ASSIGNED (4G Satu)" in report
     assert "Final consolidated records: 1" in report
 
 
@@ -367,8 +367,8 @@ def test_circle_match_assigns_4g_project_without_prompting(
 
     report = output.getvalue()
     assert exit_code == 0
-    assert "Project identity: ASSIGNED (4G Saturation)" in report
-    assert "automatically assigned as '4G Saturation' from Circle" in report
+    assert "Project identity: ASSIGNED (4G Satu)" in report
+    assert "automatically assigned as '4G Satu' from Circle" in report
     assert "Final consolidated records: 1" in report
     assert path.read_bytes() == original_bytes
 
@@ -417,8 +417,8 @@ def test_lwe_and_4g_saturation_remain_distinguishable_in_master_dataset(
     report = output.getvalue()
     assert exit_code == 0
     assert "Project identity: CONFIRMED (LWE)" in report
-    assert "Project identity: CONFIRMED (4G Saturation)" in report
-    assert "Project counts: LWE=1, 4G Saturation=1" in report
+    assert "Project identity: CONFIRMED (4G Satu)" in report
+    assert "Project counts: LWE=1, 4G Satu=1" in report
     assert "Final consolidated records: 2" in report
 
 
@@ -510,7 +510,7 @@ def test_cli_normalizes_relative_and_absolute_workbook_configuration_paths(
             "--header-row",
             f"{config_path}=3",
             "--project-assignment",
-            f"{config_path}=4G Saturation",
+            f"{config_path}=4G Satu",
             workbook_argument,
         ]
     )

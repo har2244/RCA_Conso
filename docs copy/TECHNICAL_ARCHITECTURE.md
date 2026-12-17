@@ -1,45 +1,26 @@
-# Technical Architecture — Working Reference
+# Technical Architecture — Legacy Mirror
 
-## Principles
-- Keep business logic outside Streamlit UI.
-- Keep functions small and testable.
-- Use Pandas for tabular processing and OpenPyXL for workbook operations where appropriate.
-- Keep reference mappings/configuration separate from UI.
-- Operate on in-memory copies; preserve uploaded source bytes.
-- Revalidate after approved transformations.
-- Export only after validation, filtering, deduplication, and consolidation.
+The canonical architecture description is
+[`../docs/technical_architecture.md`](../docs/technical_architecture.md).
+The current implementation is not a scaffold:
 
-## Known layout (verify against actual repository)
-```text
-project-root/
-├── app.py
-├── config/
-├── src/rca_consolidator/
-│   ├── ingestion/
-│   ├── processing/
-│   ├── validation/
-│   ├── reporting/
-│   ├── export/
-│   ├── services/
-│   ├── ui/
-│   └── utils/
-├── tests/
-├── scripts/
-├── docs/
-├── data/
-├── logs/
-├── requirements.txt
-└── pyproject.toml
-```
+- Root `app.py` owns Streamlit UI/workflow orchestration and prepends
+  `C:\Conso\src` to `sys.path`.
+- Implemented package layers include ingestion, processing, validation,
+  services, and export. The `ui/`, `reporting/`, and `utils/` directories are
+  placeholders; active UI and report rendering have not been moved there.
+- `config/column_schema.py` provides the canonical schema and mapping setup.
+- `consolidation_service.py` shares prepared/classified in-memory data,
+  previews full-dataset duplicates before reporting-date filtering, and
+  returns final selected-date results.
+- `above_threshold_classifier.py` checks the exact source column
+  `Up Time Bucket` for trimmed, case-insensitive `Above 98.5` or
+  `Above 98.5%`.
+- `bucket_validator.py` checks `Final Bucket` and `Bucket - 2`; findings are
+  informational and preserve original values.
+- `excel_writer.py` and `excel_formatter.py` generate the formatted
+  `RCA_Data` workbook.
 
-## Known module areas from prior reports
-- `app.py`: Streamlit workflow/UI.
-- `project_validator.py`: Project identity helpers (verify actual path).
-- `record_filter.py`: reporting-date, O&M and outage filters (reported new module).
-- `consolidation_service.py`: consolidation orchestration (verify path).
-- `header_detector.py`: header detection within first five rows (reported new module).
-- `validation/bucket_validator.py`: pairwise Final Bucket/Bucket - 2 validation.
-- `export/excel_formatter.py`: applies worksheet presentation and Table settings.
-- `export/excel_writer.py`: serializes consolidated records to formatted workbook bytes.
-
-Do not rely on exact paths until inspected.
+Circle/overall summary sheets and standalone validation-report workbook
+sheets are not implemented. Processing uses in-memory copies and preserves
+uploaded source workbooks.

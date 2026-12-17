@@ -2,13 +2,12 @@
 
 ## Project context
 
-RCA Consolidation System is planned to consolidate telecom Root Cause Analysis
-(RCA) Excel data received from multiple circles. The eventual workflow will
-read only `RCA_Data`, retain 12 mandatory columns, reject missing required
-columns, suggest spelling corrections for user confirmation, consolidate
-records, remove exact duplicates using all standardized columns, produce
-circle-wise and overall summaries plus a validation report, and export a
-formatted workbook.
+RCA Consolidation System is an implemented Streamlit workflow for telecom
+Root Cause Analysis (RCA) workbooks. It reads `RCA_Data`, validates the
+12-column schema and Project identity, reviews bucket findings and exact
+duplicates, filters output to a selected reporting date, and exports a
+formatted workbook. Circle/overall summary sheets and standalone validation
+report workbook sheets are not implemented.
 
 The `Circle` column in `RCA_Data` is the authoritative Circle source. It is
 mandatory; a missing column fails schema validation. Do not require manual
@@ -18,16 +17,25 @@ silently filling them. Preserve original Circle values during consolidation;
 do not automatically rename or correct them. Do not assume a workbook contains
 only one Circle unless a separate business rule establishes that.
 
-File ingestion, column mapping, schema validation, standalone DataFrame cleaning,
-and cell-level value validation are implemented. These modules are not yet wired
-into an end-to-end upload and consolidation workflow. Remaining capabilities
-are planned and must not be treated as already available.
+Canonical Projects are `LWE` and `4G Satu`. Recognized `4G Satu` /
+`4G Saturation` variants normalize in memory. Blank Project cells are filled
+with `4G Satu` only when Circle identifies that project. A mixed canonical
+Project workbook is allowed only if its trimmed basename starts with
+`RCA_Consolidation_` (case-insensitive); unsupported and unresolved values
+remain invalid.
+
+Exact duplicate review runs across all dates after O&M Start = Yes and
+positive Outage Min. filtering, before reporting-date filtering, using all
+12 columns including Date. The UI provides batch Remove, Keep, and Reset
+decisions. `Above 98.5` classification and non-blocking bucket validation are
+also implemented.
 
 ## Architecture principles
 
 - Keep the `src`-based `rca_consolidator` package.
-- Separate UI, ingestion, processing, validation, reporting, export, services,
-  utilities, and top-level configuration.
+- Keep ingestion, processing, validation, services, and export concerns
+  separated. Root `app.py` currently owns Streamlit UI and report rendering;
+  package `ui/`, `reporting/`, and `utils/` are placeholders.
 - Keep core business rules independently testable and UI-independent.
 - Keep configuration centralized; avoid coupling business rules to Streamlit
   or Excel file-format details.
@@ -45,6 +53,12 @@ are planned and must not be treated as already available.
 ## Scope control
 
 - Implement only functionality explicitly requested by the user.
-- Do not add business logic, workbook reading or writing, a working Streamlit
-  interface, sample datasets, or speculative abstractions as part of scaffolding.
-- Before changing existing files, inspect them and preserve useful work.
+- Implement only explicitly requested behavior; do not add speculative
+  abstractions or unrelated features.
+- Never modify uploaded source workbooks; operate on in-memory copies.
+- Inspect relevant source, tests, and docs before editing; preserve useful
+  existing work.
+- Explain terminal commands in simple language before running them, including
+  purpose, affected files/processes, and risks. Ask before stopping a server.
+- Current verified baseline: 234 pytest tests passed and 73 Python files
+  compiled on 2026-11-26.

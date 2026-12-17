@@ -6,7 +6,10 @@ import pandas as pd
 import pytest
 
 from config.column_schema import MANDATORY_COLUMNS
-from rca_consolidator.processing.record_filter import filter_rca_records
+from rca_consolidator.processing.record_filter import (
+    filter_rca_records,
+    filter_rca_records_for_duplicate_review,
+)
 
 
 def _row(**overrides: object) -> dict[str, object]:
@@ -85,6 +88,32 @@ def test_empty_result_keeps_standard_schema() -> None:
     assert result.dataframe.empty
     assert tuple(result.dataframe.columns) == MANDATORY_COLUMNS
     assert result.audit.records_after_outage_filter == 0
+
+
+def test_duplicate_review_filter_keeps_eligible_rows_across_all_dates() -> None:
+    dataframe = pd.DataFrame(
+        [
+            _row(Date="2025-11-01", **{"Site ID": "same"}),
+            _row(Date="2025-11-24", **{"Site ID": "same"}),
+            _row(
+                Date="2025-11-01",
+                **{"O&M Start (Yes/No)": "No", "Site ID": "not-started"},
+            ),
+            _row(
+                Date="2025-11-24",
+                **{"Outage Min.": 0, "Site ID": "no-outage"},
+            ),
+        ],
+        columns=MANDATORY_COLUMNS,
+    )
+    original = dataframe.copy(deep=True)
+
+    result = filter_rca_records_for_duplicate_review(dataframe)
+
+    assert result["Site ID"].tolist() == ["same", "same"]
+    assert result["Date"].tolist() == ["2025-11-01", "2025-11-24"]
+    assert result.index.tolist() == [0, 1]
+    pd.testing.assert_frame_equal(dataframe, original)
 
 
 @pytest.mark.parametrize("reporting_date", [None, datetime(2025, 4, 15)])

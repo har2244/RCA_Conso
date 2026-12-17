@@ -1,18 +1,18 @@
-# Decisions and Open Questions
+# Decisions and Open Questions — Legacy Mirror
 
-| ID | Decision | Status |
-|---|---|---|
-| D-001 | Process only worksheet `RCA_Data` | Agreed |
-| D-002 | Detect header row within first five Excel rows | Reported implemented |
-| D-003 | Standard output has 12 mandatory columns in fixed order | Agreed |
-| D-004 | Fuzzy column-name suggestions require approval | Agreed |
-| D-005 | User selects reporting date using date picker | Agreed / reported implemented |
-| D-006 | Filter selected date, O&M Start = Yes, Outage Min. > 0 | Agreed / reported implemented |
-| D-007 | Exact duplicate rows across 12 standard columns are duplicates | Agreed |
-| D-008 | Circle 4G Satu variant fills missing Project with 4G Saturation | Agreed / reported implemented |
-| D-009 | Never overwrite existing nonblank Project during automatic assignment | Agreed |
-| D-010 | Validate Final Bucket + Bucket - 2 as a pair | Implemented; reference mapping not independently verified |
-| D-011 | Do not automatically correct bucket mismatches | Implemented |
-| D-012 | Format final RCA_Data as a consistently styled Excel workbook | Implemented; pixel-perfect master comparison pending |
-| D-013 | Cross-circle duplicate special handling | No separate rule agreed |
-| D-014 | Whether bucket mismatches block consolidation or allow explicit approval | Open |
+The canonical decisions register is
+[`../docs/DECISIONS.md`](../docs/DECISIONS.md). Current settled behavior:
+
+- Process only `RCA_Data` and output the canonical 12-column schema.
+- Canonical Projects are `LWE` and `4G Satu`; normalized mixed values are
+  allowed only for a trimmed `RCA_Consolidation_` basename.
+- Conditional classification checks exact source header `Up Time Bucket`;
+  bucket findings do not auto-correct values and are informational.
+- Exact duplicate groups span all eligible dates and use all 12 columns,
+  including Date. The UI requires Remove or Keep, with Reset to clear a choice.
+- Export is a formatted single `RCA_Data` worksheet with table striping
+  disabled.
+
+Open: whether bucket findings should ever block or require approval.
+The bucket mapping and pixel-perfect export appearance still require review
+against reference workbooks that are unavailable in this workspace.

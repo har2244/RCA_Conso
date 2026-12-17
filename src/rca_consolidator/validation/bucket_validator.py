@@ -1,9 +1,11 @@
 """Validate Final Bucket and Bucket - 2 combinations without modifying data."""
 
 from dataclasses import dataclass
+from typing import Mapping
 
 import pandas as pd
 
+from config.column_schema import MANDATORY_COLUMNS
 from rca_consolidator.processing.data_cleaner import is_blank_value
 
 
@@ -150,6 +152,36 @@ _NORMALIZED_SUB_BUCKETS = {
 }
 
 
+def evaluate_bucket_pair(
+    final_value: object,
+    sub_value: object,
+) -> tuple[str, ...]:
+    """Return validation error reasons for one (Final Bucket, Bucket - 2) pair."""
+    row_issues: list[str] = []
+    normalized_final = _comparison_value(final_value)
+    normalized_sub = _comparison_value(sub_value)
+
+    if is_blank_value(final_value):
+        row_issues.append("Missing Final Bucket.")
+    elif normalized_final not in _NORMALIZED_BUCKETS:
+        row_issues.append(f"Invalid Final Bucket value: {final_value!r}.")
+
+    if is_blank_value(sub_value):
+        row_issues.append("Missing Bucket - 2.")
+    elif normalized_final in _NORMALIZED_BUCKETS:
+        canonical_final = _NORMALIZED_BUCKETS[normalized_final]
+        if normalized_sub not in _NORMALIZED_SUB_BUCKETS[canonical_final]:
+            row_issues.append(
+                f"Bucket - 2 value {sub_value!r} is not allowed for "
+                f"Final Bucket {final_value!r}."
+            )
+    elif not is_blank_value(final_value):
+        row_issues.append(
+            "Bucket - 2 cannot be validated because Final Bucket is invalid."
+        )
+    return tuple(row_issues)
+
+
 def validate_bucket_combinations(
     dataframe: pd.DataFrame,
     *,
@@ -185,28 +217,7 @@ def validate_bucket_combinations(
     for row_position, (final_value, sub_value) in enumerate(
         zip(final_values, sub_values, strict=True)
     ):
-        row_issues: list[str] = []
-        normalized_final = _comparison_value(final_value)
-        normalized_sub = _comparison_value(sub_value)
-
-        if is_blank_value(final_value):
-            row_issues.append("Missing Final Bucket.")
-        elif normalized_final not in _NORMALIZED_BUCKETS:
-            row_issues.append(f"Invalid Final Bucket value: {final_value!r}.")
-
-        if is_blank_value(sub_value):
-            row_issues.append("Missing Bucket - 2.")
-        elif normalized_final in _NORMALIZED_BUCKETS:
-            canonical_final = _NORMALIZED_BUCKETS[normalized_final]
-            if normalized_sub not in _NORMALIZED_SUB_BUCKETS[canonical_final]:
-                row_issues.append(
-                    f"Bucket - 2 value {sub_value!r} is not allowed for "
-                    f"Final Bucket {final_value!r}."
-                )
-        elif not is_blank_value(final_value):
-            row_issues.append(
-                "Bucket - 2 cannot be validated because Final Bucket is invalid."
-            )
+        row_issues = evaluate_bucket_pair(final_value, sub_value)
 
         if row_issues:
             invalid_row_positions.add(row_position)
@@ -228,3 +239,50 @@ def validate_bucket_combinations(
         invalid_records=invalid_records,
         issues=tuple(issues),
     )
+
+
+def get_allowed_bucket_options() -> dict[str, tuple[str, ...]]:
+    """Return the allowed Final Bucket -> Bucket - 2 mapping."""
+    return dict(FINAL_BUCKET_TO_SUB_BUCKETS)
+
+
+def get_all_sub_bucket_options() -> tuple[str, ...]:
+    """Return sorted unique allowed Bucket - 2 values across all Final Buckets."""
+    return tuple(
+        sorted(
+            {
+                sub_bucket
+                for sub_buckets in FINAL_BUCKET_TO_SUB_BUCKETS.values()
+                for sub_bucket in sub_buckets
+            }
+        )
+    )
+
+
+_OVERRIDE_COLUMNS = MANDATORY_COLUMNS
+
+
+def apply_bucket_overrides(
+    dataframe: pd.DataFrame,
+    overrides_by_excel_row: Mapping[int, Mapping[str, object]],
+    *,
+    header_row: int = 1,
+) -> pd.DataFrame:
+    """Apply in-memory bucket/RCA overrides keyed by one-based Excel row."""
+    if header_row < 1:
+        raise ValueError("header_row must be a positive one-based row number.")
+    updated = dataframe.copy(deep=True)
+    updated.attrs = dataframe.attrs.copy()
+    if not overrides_by_excel_row or updated.empty:
+        return updated
+
+    for excel_row_number, field_updates in overrides_by_excel_row.items():
+        row_position = excel_row_number - header_row - 1
+        if not 0 <= row_position < len(updated):
+            continue
+        for column_name in _OVERRIDE_COLUMNS:
+            if column_name in field_updates and column_name in updated.columns:
+                col_idx = updated.columns.get_loc(column_name)
+                if isinstance(col_idx, int):
+                    updated.iat[row_position, col_idx] = field_updates[column_name]
+    return updated

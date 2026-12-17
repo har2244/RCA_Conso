@@ -1,6 +1,8 @@
 # Bucket Reference — Provisional Transcription
 
-Source workbook supplied by user: `Final Buckets & Sub Bucket bucketization.xlsx`.
+Expected source workbook: `Final Buckets & Sub Bucket bucketization.xlsx`.
+It was not available in `C:\Conso` during the documentation audit on
+2026-11-26.
 
 The following mapping was transcribed in an earlier assistant response and has NOT been independently re-opened and verified in this workspace. It is currently coded in `src/rca_consolidator/validation/bucket_validator.py`; inspect the original workbook and confirm every value and spelling before treating it as authoritative.
 

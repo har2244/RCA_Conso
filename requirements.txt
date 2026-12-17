@@ -3,4 +3,5 @@ openpyxl
 pandas
 rapidfuzz
 streamlit
+streamlit-aggrid
 pytest
